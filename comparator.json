@@ -1,0 +1,17 @@
+{
+  "challenge_module": "UnanimityChallenge",
+  "solution_module": "Unanimity",
+  "theorem_names": [
+    "UnanimousPreferences.compact_family_reversal",
+    "UnanimousPreferences.bounded_relu_four_candidates",
+    "UnanimousPreferences.bounded_transformer_four_candidates",
+    "UnanimousPreferences.reference_forces_reversal",
+    "UnanimousPreferences.relu_three_voters_all_bounds",
+    "UnanimousPreferences.sine_exp_respects_unanimity"
+  ],
+  "permitted_axioms": [
+    "propext",
+    "Quot.sound",
+    "Classical.choice"
+  ]
+}

@@ -1,0 +1,495 @@
+\documentclass[11pt]{amsart}
+\usepackage{amssymb}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{newunicodechar}
+\newunicodechar{×}{\ensuremath{\times}}
+\newunicodechar{ℝ}{\ensuremath{\mathbb R}}
+\usepackage{microtype,enumitem,booktabs}
+\usepackage[margin=1.1in]{geometry}
+\usepackage[hidelinks,pdfauthor={}]{hyperref}
+\newtheorem{lemma}{Lemma}
+\newtheorem{corollary}[lemma]{Corollary}
+\newtheorem{maintheorem}{Theorem}
+\renewcommand{\themaintheorem}{\Alph{maintheorem}}
+\theoremstyle{definition}
+\newtheorem{definition}[lemma]{Definition}
+\theoremstyle{remark}
+\newtheorem*{remark}{Remark}
+\setlist[enumerate,1]{label=\textup{(\arabic*)},leftmargin=2.2em}
+\numberwithin{equation}{section}
+\emergencystretch=1.5em
+
+\newcommand{\R}{\mathbb R}
+\newcommand{\Z}{\mathbb Z}
+\newcommand{\eps}{\varepsilon}
+\newcommand{\ip}[2]{\langle #1,#2\rangle}
+\newcommand{\cF}{\mathcal F}
+\newcommand{\cL}{\mathcal L}
+\newcommand{\lean}[1]{{\small\texttt{\detokenize{#1}}}}
+
+\title{Loss-based reward training and unanimous preferences}
+\thanks{GPT-6.3 Astra of OpenAI found the main proofs on paper and wrote the formal statements. Claude Opus 5.6 of Anthropic checked and revised the proofs, wrote the formal proofs in Lean, and wrote this paper. Theorems~A to~D have been checked in Lean.}
+\date{December 2026}
+\subjclass[2020]{Primary 91B14; Secondary 68T07, 91B12}
+\keywords{reward models, linear social choice, Pareto optimality, neural networks, Vapnik--Chervonenkis dimension}
+
+\begin{document}
+
+\begin{abstract}
+For every depth and width and every strictly convex, differentiable loss that is bounded below and has positive derivative at zero, there are finitely many candidates and three voters such that every ReLU network of this size with training loss within $1$ of the infimum reverses a preference that all voters share. We choose the candidates in a space of embedding vectors of dimension at least two. The same example works for all weight bounds from any given positive number on, and for unbounded weights. Hollender and Kraiczy (arXiv:2611.13369) proved that training can cause such reversals for polynomials of bounded degree and ReLU networks with one hidden layer and a suitable weight bound. They conjectured this for all fixed depths and widths and transformers. We prove it for ReLU networks and a standard form of transformers for every positive weight bound, with four candidates and one voter. Without a weight bound, the proof uses finite Vapnik--Chervonenkis dimension on a segment, and an example shows that some condition is needed. These results are formalized in Lean~4 with Mathlib. Two extensions, to many transformers without a weight bound and to a positive fraction of all pairs, are proved only on paper.
+\end{abstract}
+
+\maketitle
+
+\section{Introduction}
+
+A reward model assigns a number to every possible answer of a language model. It is usually trained on comparisons: people, or written principles, say which of two answers is better, and the model is fitted by minimizing a loss. When the comparisons come from several sources that disagree, training combines different preferences into one ranking, and we can ask which rules of social choice it obeys. The simplest one is \emph{Pareto optimality}: if every voter prefers $b$ to $a$, then $b$ should get the higher reward.
+
+Ge et al.\ \cite{Ge} introduced a model for this question, called linear social choice. Answers are represented by vectors in $\R^d$, and a voter prefers answers with a larger inner product with a vector of the voter. They proved that rewards which are linear in the embedding and minimize a convex loss can violate Pareto optimality. Hollender and Kraiczy \cite{HK} asked if more expressive reward models avoid this. They proved that polynomials of bounded degree do not \cite[Theorem~1]{HK}, and that for every width $w\ge2$ there is a weight bound for which ReLU networks with one hidden layer of width $w$ do not \cite[Theorem~3]{HK}. They conjecture that this extends to networks ``of arbitrary fixed depth and width'' and to transformers of fixed architecture, with ``suitable finite parameter bounds'' \cite[Section~6]{HK}. We prove this conjecture for ReLU networks and for transformers of the form described in Section~\ref{sec:compact}. For ReLU networks we also show that the reversals remain when the weight bound is removed.
+
+\subsection*{Setting}
+Let $d\ge1$. \emph{Candidates} are points of $\R^d$, the space of embedding vectors. We may choose them freely, and we do not ask whether they are embeddings of actual texts. A \emph{voter} is a vector $v\in\R^d$, and prefers $b$ to $a$ if $\ip va<\ip vb$. Let $\ell:\R\to\R$ be a function, called the loss. For a finite set $C$ of candidates and a list of voters $v_1,\dots,v_M$ with $M\ge1$, the loss of a function $f:\R^d\to\R$ is
+\begin{equation}\label{eq:loss}
+\cL(f)=\sum_{i=1}^M\ \sum_{\substack{a,b\in C\\ \ip{v_i}a<\ip{v_i}b}}\ell\bigl(f(a)-f(b)\bigr).
+\end{equation}
+If $\ell$ is convex with $\ell'(0)>0$, then the term of a voter who prefers $b$ to $a$ tends to infinity as $f(a)-f(b)\to\infty$. An example is the logistic loss $\ell(t)=\log(1+e^t)$. We say that $f$ \emph{reverses a unanimous pair} if there are $a,b\in C$ such that every voter prefers $b$ to $a$ and $f(b)<f(a)$.
+
+In our examples the voters have \emph{strict} preferences: no voter is indifferent between two different candidates. The \emph{majority order is linear} if some linear order on $C$ has $a<b$ exactly when more than half of the voters prefer $b$ to $a$. The second axiom of \cite{Ge,HK}, \emph{pairwise majority consistency}, asks that a rule returns this order if it exists. A function that reverses a unanimous pair does not give the majority order, so in the examples below both axioms fail.
+
+A \emph{ReLU network} with $L\ge1$ hidden layers of width $w\ge1$ is a function $\R^d\to\R$ that consists of $L$ affine maps, to $\R^w$, each followed by $t\mapsto\max(0,t)$ in every coordinate, and an affine map $\R^w\to\R$. Its \emph{weights} are all entries of the matrices and all biases.
+
+\subsection*{Results}
+The first theorem has no bound on the weights.
+
+\begin{maintheorem}\label{thm:relu}
+Let $d\ge2$, $L,w\ge1$ and $W_0>0$, and let $\ell$ be strictly convex, bounded below and differentiable with $\ell'(0)>0$. There are a finite set $C\subset\R^d$ with at least two elements and three voters with strict preferences and a linear majority order such that the following holds. Let $\cF$ be the set of all ReLU networks with $L$ hidden layers of width $w$, or the set of those with weights in $[-W,W]$ for some $W\ge W_0$. Then every $f\in\cF$ with $\cL(f)\le\inf_{\cF}\cL+1$ reverses a unanimous pair.
+\end{maintheorem}
+
+The candidates and voters do not depend on $W$. We do not claim that a minimizer exists if the weights are unbounded, and we do not need it.
+
+The second theorem answers the conjecture of \cite{HK}, which does not specify the form of the transformers. Here the example depends on the bound, and it is much smaller. We describe the transformers precisely in Section~\ref{sec:compact}. They have softmax attention, residual connections and layer normalization. All sizes are fixed, and so is the activation function, which can be any continuous function.
+
+\begin{maintheorem}\label{thm:bounded}
+Let $W>0$, and let $\ell$ be convex with $\ell'(0)>0$. Let $\cF$ be
+\begin{enumerate}
+\item the set of ReLU networks on $\R^d$ with $L$ hidden layers of width $w$ and weights in $[-W,W]$, where $d\ge2$ and $L,w\ge1$, or
+\item the set of transformers of a fixed shape with a fixed continuous activation function, acting on lists of $n$ tokens in $\R^p$, with weights in $[-W,W]$, where $n\ge1$ and $p\ge2$. In this case $d=np$.
+\end{enumerate}
+There are four candidates and one voter with strict preferences such that $\cL$ has a minimizer in $\cF$, and there are two of the candidates, $x$ and $y$, and $\eta>0$ such that the voter prefers $x$ to $y$, but every $f\in\cF$ with $\cL(f)\le\min_{\cF}\cL+\eta$ satisfies $f(x)<f(y)$.
+\end{maintheorem}
+
+In the proof, $x$ and $y$ are the two candidates that the voter likes best. Hollender and Kraiczy give an example with one voter and three candidates in which minimizing the loss over the linear rewards of norm $1$ reverses a preference \cite[Section~3]{HK}. Theorem~\ref{thm:bounded} is of the same kind. Two of its candidates are so close to a third that all networks within the bound give the three almost the same reward. The networks then decide on the remaining comparisons, where a reversal pays.
+
+The reversals in Theorem~\ref{thm:relu} remain when all bounds are removed, so they need another explanation. The theorem follows from a statement about arbitrary families of functions.
+
+\begin{definition}\label{def:ref}
+Let $X\subseteq\R^d$, let $\cF$ be a set of functions $\R^d\to\R$, and let $a\ne b$ be points such that the segment $I$ from $a$ to $b$ is contained in $X$. A function $g\in\cF$ is a \emph{reference} for $\cF$ on $I$ if $g$ is continuous on $X$ and strictly monotone along $I$, and the sets
+\begin{equation}\label{eq:sets}
+\{x\in I: f(x)-g(x)>c\},\qquad f\in\cF,\ c\in\R,
+\end{equation}
+have finite Vapnik--Chervonenkis dimension. This means that there is an integer $m\ge1$ such that every set $A\subset I$ with $m$ elements has a subset that is not the intersection of $A$ with one of the sets \eqref{eq:sets}.
+\end{definition}
+
+If the functions $f+c$ with $f\in\cF$ and $c\in\R$ have finite pseudodimension, then the dimension in Definition~\ref{def:ref} is finite for every $g\in\cF$, because $f(x)-g(x)>c$ says that $f-c$ exceeds the threshold $g(x)$ at $x$. For ReLU networks of fixed size this is known, with almost optimal bounds \cite{BHLM}. We only need the dimension on a segment, where a direct argument is short.
+
+\begin{maintheorem}\label{thm:main}
+Let $\ell$ be as in Theorem~\ref{thm:relu}. There is a number $S>0$, which depends only on $\ell$, with the following property. Let $d\ge2$, let $X\subseteq\R^d$ be open, let $\cF$ be a set of functions $\R^d\to\R$, and let $g$ be a reference for $\cF$ on the segment from $a$ to $b$ in $X$. Then there are a finite set $C\subset X$ with at least two elements and an odd number of voters with strict preferences and a linear majority order such that every $f\in\cF$ with
+\[\cL(f)\le\cL(g)+1\]
+reverses a unanimous pair. If $|g(b)-g(a)|>S$, there are three voters.
+\end{maintheorem}
+
+The same candidates and voters work for every subset of $\cF$ that contains $g$. This is why one example is enough for all $W\ge W_0$ in Theorem~\ref{thm:relu}. The number of candidates depends on $\cF$.
+
+Some condition on the family is needed, even for networks with one hidden unit and an analytic, bounded activation function.
+
+\begin{maintheorem}\label{thm:sine}
+Let $\rho>0$, let $\ell$ be continuous and strictly increasing on $[-2\rho,2\rho]$, and let $\cF$ be the set of functions
+\[x\mapsto\rho\sin\bigl(e^{\ip ux+t}\bigr),\qquad u\in\R^d,\ t\in\R,\]
+where $d\ge0$. For every finite set of candidates, every nonempty list of voters and every $\delta>0$ there is an $f\in\cF$ with $\cL(f)\le\inf_{\cF}\cL+\delta$ such that $f(a)<f(b)$ for all candidates $a,b$ for which every voter prefers $b$ to $a$.
+\end{maintheorem}
+
+If $\ell$ is as in Theorem~\ref{thm:relu}, its derivative is continuous, and the hypothesis holds for all small $\rho$. For the logistic loss it holds for every $\rho$.
+
+Theorems~\ref{thm:relu}--\ref{thm:sine} are formalized in Lean; see Section~\ref{sec:lean}. The next two statements are not. We prove them in Section~\ref{sec:paper}. The first extends Theorem~\ref{thm:relu} to other architectures, and the second shows that the reversed pairs can be a positive fraction of all pairs.
+
+\begin{maintheorem}[proved only on paper]\label{thm:tame}
+Let $\ell$ be as in Theorem~\ref{thm:relu}, let $X\subseteq\R^d$ be open and connected with $d\ge2$, and let $f:\R^\nu\times X\to\R$ be definable in an o-minimal expansion of the real field, and continuous in $x\in X$. Suppose that $f(\theta_0,\cdot)$ is not constant for some $\theta_0\in\Theta_0\subseteq\R^\nu$. Then there are a finite set of candidates in $X$ and an odd number of voters such that for every $\Theta$ with $\Theta_0\subseteq\Theta\subseteq\R^\nu$, every $\theta\in\Theta$ whose loss is within $1$ of the infimum over $\Theta$ reverses a unanimous pair.
+\end{maintheorem}
+
+This includes the transformers of Theorem~\ref{thm:bounded} if the activation function is ReLU, GELU, SiLU, the logistic function or $\tanh$: one example works for all weight bounds from a given positive number on, and for unbounded weights.
+
+\begin{maintheorem}[proved only on paper]\label{thm:fraction}
+In the situation of Theorem~\ref{thm:main} there are $\gamma,\tau>0$ and an odd number $M$, with $M=3$ if $|g(b)-g(a)|>S$, such that there are arbitrarily large finite sets $C\subset X$ and $M$ voters with strict preferences and a linear majority order with the following property. Let $\overline\cL(f)$ be $\cL(f)$ divided by $M\binom{|C|}2$, the average loss. Every $f\in\cF$ with $\overline\cL(f)\le\overline\cL(g)+\gamma$ reverses at least $\tau\binom{|C|}2$ unanimous pairs.
+\end{maintheorem}
+
+\subsection*{Relation to earlier work}
+For polynomials, Hollender and Kraiczy need no bound on the coefficients. They begin with an instance in which two candidates coincide and so have the same score. They compute the best scores that are possible under this condition, and place the other candidates in the plane so that the polynomial $-x-y$ attains them. By interpolation it is the only polynomial of at most the given degree that does so, up to a constant. Then they separate the two candidates and show that the optimal polynomials reverse them. For one hidden layer they use the same plan, and study the breakpoints of the network instead of interpolation.
+
+Our proof of Theorem~\ref{thm:main} takes from \cite{HK} the two groups of voters with opposite orders and the idea to place candidates at the best possible scores. The function $h$ in Section~\ref{sec:ideal} is a multiple of the one in \cite{HK}, and the proof that the best scores are strictly increasing is similar. The rest is different. For deep networks we do not know a description of all functions with given scores. Instead we let the number of candidates grow, and show three properties of the best scores. The difference between the largest and the smallest score stays bounded. Every interval of a given positive length between them contains a positive fraction of the scores. And the scores are stable: a function with small loss has almost these scores, up to a constant, at most candidates. This leaves many candidates near each of the points of the segment that we choose, and the finite dimension provides a pattern that no function in the family can have.
+
+Theorem~\ref{thm:main} also applies to polynomials of degree at most $D$ with $D\ge1$. As reference we take a large multiple of the first coordinate on a segment of the first axis. There $f-g-c$ is a polynomial in one variable that is zero or has at most $D$ zeros, so the sets \eqref{eq:sets} have a bounded number of components. So there is an example with three voters in which every polynomial of degree at most $D$ with loss within $1$ of the infimum reverses a unanimous pair. In \cite[Theorem~1]{HK} the voters have positive coordinates. We can get this too, by a linear change of coordinates, because the two different voters in our construction are linearly independent.
+
+For the logistic loss, strict preferences and arbitrary scores, a minimizer of \eqref{eq:loss} orders the candidates by their total number of wins, that is, by the Borda count, if a minimizer exists; see Siththaranjan, Laidlaw and Hadfield-Menell \cite{SLH} and the discussion in \cite{HK}. This order respects every unanimous preference, so here the restriction to a family of functions matters. Yarotsky \cite{Yar} studied activation functions for which networks of a fixed size approximate every continuous function. Consider a family with values in $[-\rho,\rho]$ that approximates all scores in this interval on every finite set. If the loss is continuous and strictly increasing on $[-2\rho,2\rho]$, the argument of Section~\ref{sec:sine} gives almost optimal functions without reversals. Theorem~\ref{thm:sine} is a small example of this kind.
+
+In December 2026 we looked for earlier proofs of the conjecture among the papers that cite \cite{HK} and by searches on arXiv and the web, and found none.
+
+\subsection*{What the results do not say}
+The examples are constructed for the given architecture and loss, and they may have very many candidates. The theorems do not say how often reversals occur for data that arise in practice, and they do not concern the way in which a minimizer is found.
+
+\subsection*{Outline}
+Section~\ref{sec:compact} proves Theorem~\ref{thm:bounded}. Section~\ref{sec:ideal} studies the best possible scores. Section~\ref{sec:main} proves Theorem~\ref{thm:main}, and Section~\ref{sec:relu} deduces Theorem~\ref{thm:relu}. Section~\ref{sec:sine} proves Theorem~\ref{thm:sine}. Section~\ref{sec:paper} contains the results that are proved only on paper, and Section~\ref{sec:lean} describes the formal proof.
+
+\section{Bounded weights}\label{sec:compact}
+
+We prove a statement about compact families, and then apply it to networks.
+
+\begin{lemma}\label{lem:compact}
+Let $d\ge2$, let $X\subseteq\R^d$ be open and connected, let $\Theta$ be a compact topological space, and let $f:\Theta\times X\to\R$ be continuous. Write $f_\theta=f(\theta,\cdot)$, and suppose that $f_{\theta_0}$ is not constant. Let $\ell$ be convex with $\ell'(0)>0$. There are $a,b,y,x\in X$, a voter $v$ with $\ip va<\ip vb<\ip vy<\ip vx$, and $\eta>0$ such that, for the loss of these four candidates and this voter, every $\theta\in\Theta$ with $\cL(f_\theta)\le\cL(f_{\theta_0})+\eta$ satisfies $f_\theta(x)<f_\theta(y)$.
+\end{lemma}
+
+\begin{proof}
+Put $c=\ell'(0)>0$. By convexity, $\ell(t)\ge\ell(0)+ct$ for all $t$. The function $s\mapsto2\ell(-s)+\ell(s)$ has the derivative $-c<0$ at $0$. So $2\ell(-s)+\ell(s)<3\ell(0)$ for all small $s>0$. Since $X$ is connected, $f_{\theta_0}(X)$ is an interval with more than one point. Hence there are $x,y\in X$ such that $s=f_{\theta_0}(y)-f_{\theta_0}(x)$ is positive and so small that
+\[\gamma:=3\ell(0)-2\ell(-s)-\ell(s)>0.\]
+
+Let $e$ be a unit vector orthogonal to $y-x$. For $h>0$ let
+\[a=x-2he,\qquad b=x-he,\qquad v=e-\frac h{2|y-x|^2}(y-x).\]
+The values of $\ip v{\cdot}-\ip vx$ at $a,b,y,x$ are $-2h,-h,-h/2,0$, so $v$ has the required order. For every $\theta$, let $\omega_\theta$ be the maximum of $|f_\theta(a)-f_\theta(x)|$ and $|f_\theta(b)-f_\theta(x)|$. As $h\to0$, $\sup_\theta\omega_\theta\to0$. Indeed, let $r>0$. Since $f$ is continuous, every parameter has a neighbourhood on which $\omega_\theta<r$ for all sufficiently small $h$, and finitely many of these neighbourhoods cover $\Theta$. As $h\to0$, the loss of $f_{\theta_0}$ tends to
+\[3\ell(0)+2\ell(-s)+\ell(s)=6\ell(0)-\gamma,\]
+where the three terms $\ell(0)$ come from the pairs among $a,b,x$. So we can choose $h$ with $a,b\in X$, $\cL(f_{\theta_0})\le6\ell(0)-\gamma/2$ and $4c\,\omega_\theta\le\gamma/4$ for all $\theta$.
+
+Now let $\cL(f_\theta)\le\cL(f_{\theta_0})+\gamma/8$. We add the inequality $\ell(t)\ge\ell(0)+ct$ over the six pairs. The coefficients of $f_\theta(a),f_\theta(b),f_\theta(y),f_\theta(x)$ in the sum of the differences are $3,1,-1,-3$, so
+\begin{align*}
+\cL(f_\theta)&\ge6\ell(0)+c\bigl(3f_\theta(a)+f_\theta(b)-f_\theta(y)-3f_\theta(x)\bigr)\\
+&\ge6\ell(0)+c\bigl(f_\theta(x)-f_\theta(y)\bigr)-4c\,\omega_\theta.
+\end{align*}
+Therefore $c\bigl(f_\theta(y)-f_\theta(x)\bigr)\ge\frac{3\gamma}8-\frac\gamma4>0$. We can take $\eta=\gamma/8$.
+\end{proof}
+
+In the situation of Lemma~\ref{lem:compact}, $\ell$ is continuous, because it is convex on $\R$. So $\theta\mapsto\cL(f_\theta)$ is continuous, a minimizer exists, and its loss is at most $\cL(f_{\theta_0})$. Hence every $\theta$ with $\cL(f_\theta)\le\min\cL+\eta$ satisfies $f_\theta(x)<f_\theta(y)$. For Theorem~\ref{thm:bounded} it remains to see that the weights of the networks form a compact space on which the reward is jointly continuous, and that some reward is not constant.
+
+\begin{proof}[Proof of Theorem~\ref{thm:bounded}\textup{(1)}]
+The weights form a product of finitely many intervals $[-W,W]$, and the output of the network is continuous in the weights and the input together. If in every layer all units have the weight $W$ at the first unit of the layer before, or at the first coordinate of the input, and all other weights and biases are $0$, also in the output layer, the network computes $W^{L+1}\max(0,x_1)$. This is not constant.
+\end{proof}
+
+\subsection*{The transformers}
+The shape consists of the number of blocks, the number of heads, the dimension $\kappa$ of keys and queries, the dimension of the values and the width of the multilayer perceptron, all at least $1$. The input is a list $x_1,\dots,x_n\in\R^p$, which we view as a point of $\R^{np}$. A \emph{layer normalization} with gain $\alpha\in\R^p$ and offset $\beta\in\R^p$ maps $z\in\R^p$ with mean $\bar z=\frac1p\sum_jz_j$ and variance $\operatorname{var}(z)=\frac1p\sum_j(z_j-\bar z)^2$ to the vector with the coordinates
+\[\alpha_j\frac{z_j-\bar z}{\sqrt{\operatorname{var}(z)+\eps}}+\beta_j .\]
+Here $\eps>0$ is a fixed number, which is not a weight. An \emph{attention head} maps a list $z_1,\dots,z_n$ to the list
+\[O\sum_{j=1}^n\frac{\exp(q_i\cdot k_j/\sqrt\kappa)}{\sum_{l=1}^n\exp(q_i\cdot k_l/\sqrt\kappa)}\,V_j,\qquad i=1,\dots,n,\]
+where the queries $q_i$, keys $k_i$ and values $V_i$ are affine functions of $z_i$, and $O$ is a matrix. There is no causal mask. A \emph{block} has two layer normalizations $N_1,N_2$, several attention heads $H_1,H_2,\dots$, a bias vector $\beta_0\in\R^p$ and two affine maps $A_1,A_2$. It maps the tokens $x_1,\dots,x_n$ to $y_1,\dots,y_n$, where
+\[
+x'_i=x_i+\sum_aH_a\bigl(N_1(x_1),\dots,N_1(x_n)\bigr)_i+\beta_0,\qquad y_i=x'_i+A_2\,\sigma\bigl(A_1N_2(x'_i)\bigr),
+\]
+and the fixed continuous function $\sigma:\R\to\R$ acts on every coordinate. The reward is obtained by applying the blocks in their order, normalizing the last token, and taking its inner product with a read-out vector. The weights are the entries of all matrices and vectors, including gains, offsets, biases and the read-out. No positional encoding is added.
+
+\begin{proof}[Proof of Theorem~\ref{thm:bounded}\textup{(2)}]
+Again the weights form a product of intervals. The reward is jointly continuous, because the denominators in the normalization and in the attention are positive. Let all weights be $0$ except the gain of the last normalization, whose coordinates are $W$, and the first coordinate of the read-out, which is $W$. Then every block returns its input. If $z$ is the last token, the reward is
+\[W^2\,\frac{z_1-\bar z}{\sqrt{\operatorname{var}(z)+\eps}} .\]
+It is $0$ for $z=0$ and positive for $z=(1,0,\dots,0)$, since $\bar z=1/p<1$. So it is not constant.
+\end{proof}
+
+For $p=1$ the last normalization returns its offset, and all rewards are constant. Lemma~\ref{lem:compact} covers many variants of these networks, for example with a causal mask or with a fixed positional encoding, as long as some choice of the weights gives a reward that is not constant.
+
+\section{The best possible scores}\label{sec:ideal}
+
+In Sections~\ref{sec:ideal}--\ref{sec:relu}, $\ell$ is strictly convex, bounded below and differentiable with $\ell'(0)>0$. A differentiable convex function has a continuous derivative, so $\ell'$ is continuous and strictly increasing. For an integer $k\ge1$ let
+\[h(t)=(k+1)\,\ell(t)+k\,\ell(-t),\qquad h'(t)=(k+1)\,\ell'(t)-k\,\ell'(-t).\]
+If $k+1$ voters rank the candidates $1,\dots,N$ in this order, from worst to best, and $k$ voters rank them in the opposite order, then scores $q\in\R^N$ have the loss
+\[H_N(q)=\sum_{i<j}h(q_i-q_j).\]
+The function $h$ is strictly convex, $h'$ is continuous and strictly increasing, and $h'(0)=\ell'(0)>0$. Since $\ell(t)\ge\ell(0)+\ell'(0)t$ and $\ell$ is bounded below, $h(t)\to\infty$ as $|t|\to\infty$. In particular, $h$ is bounded below, and $h'(-T)<0$ for some $T>0$.
+
+Up to the factor $2k+1$, this is the function $h$ in \cite{HK}, where the best scores are also determined by their first-order conditions. Part (1) of the following lemma is close to the arguments there. We need in addition bounds that do not depend on $N$.
+
+\begin{lemma}\label{lem:scores}
+Let $k\ge1$.
+\begin{enumerate}
+\item For every $N\ge1$ the function $H_N$ has a minimizer. Every minimizer $r$ satisfies $r_1<\dots<r_N$ and
+\begin{equation}\label{eq:stat}
+G_i:=\sum_{j>i}h'(r_i-r_j)-\sum_{j<i}h'(r_j-r_i)=0\qquad(1\le i\le N).
+\end{equation}
+\item There is $t_0>0$ such that $r_N-r_1\ge t_0$ for all $N\ge2$ and all minimizers $r$ of $H_N$.
+\item There is $R_k$ such that $r_N-r_1\le R_k$ for all $N\ge1$ and all minimizers $r$ of $H_N$. For every $R>0$ there is $k\ge1$ such that $r_N-r_1<R$ for all $N$ and $r$.
+\item For every $\gamma>0$ there are $\rho>0$ and $N_0$ such that for all $N\ge N_0$, all minimizers $r$ of $H_N$ and all $y$ with $r_1\le y$ and $y+\gamma\le r_N$, at least $\rho N$ of the numbers $r_i$ lie in the open interval $(y,y+\gamma)$.
+\end{enumerate}
+\end{lemma}
+
+\begin{proof}
+(1) $H_N$ does not change if we add a constant to all scores. On the vectors with $q_1=0$ it tends to infinity with $|q|$, because each $q_j$ occurs in $h(q_1-q_j)$ and the other terms are bounded below. So there is a minimizer among these vectors. It is a minimizer on $\R^N$, and at every minimizer the partial derivatives $G_i$ vanish. For $i<j$ we have
+\begin{equation}\label{eq:diff}
+\begin{split}
+G_i-G_j={}&\sum_{l>j}\bigl[h'(r_i-r_l)-h'(r_j-r_l)\bigr]+\sum_{l<i}\bigl[h'(r_l-r_j)-h'(r_l-r_i)\bigr]\\
+&+2h'(r_i-r_j)+\sum_{i<l<j}\bigl[h'(r_i-r_l)+h'(r_l-r_j)\bigr].
+\end{split}
+\end{equation}
+Suppose that $j=i+1$ and $r_i\ge r_{i+1}$. Then the first two sums are at least $0$, the last one is empty, and $2h'(r_i-r_{i+1})\ge2h'(0)>0$. This contradicts $G_i=G_j=0$.
+
+(2) Choose $t_0>0$ such that $h'>0$ on $[-t_0,0]$. If $r_N-r_1<t_0$, all terms of $G_1$ are positive, a contradiction.
+
+(3) Let $T>0$, and let $A$ be the set of indices $i$ with $r_i-r_1<T$. By monotonicity, a term of $G_1$ is at most $h'(0)$ if its index is in $A$, and at most $h'(-T)$ otherwise. The index $1$ is in $A$ and has no term. So \eqref{eq:stat} gives
+\begin{equation}\label{eq:A}
+0<h'(0)\,|A|+h'(-T)\,(N-|A|).
+\end{equation}
+In the same way \eqref{eq:A} holds for the set $A'$ of the indices $i$ with $r_N-r_i<T$ in place of $A$.
+
+Suppose first that $h'(0)+h'(-T)\le0$. Then \eqref{eq:A} gives $|A|>N/2$ and $|A'|>N/2$. So there is an index in both sets, and $r_N-r_1<2T$. Given $R>0$, take $T=R/2$. Since $\ell'(-T)<\ell'(T)$,
+\[h'(0)+h'(-T)=\ell'(0)+\ell'(-T)-k\bigl(\ell'(T)-\ell'(-T)\bigr)\]
+is negative for large $k$. This is the second statement.
+
+For the first one, let $k$ be given and choose $T$ with $\kappa=-h'(-T)>0$. By \eqref{eq:A}, $|A|$ and $|A'|$ are larger than $\tau N$ with $\tau=\kappa/(\kappa+h'(0))$. Let $\mu=\inf h$. Then $h(0)>\mu$, because $h'(0)\ne0$. Choose $D>0$ such that $h(t)-\mu>(h(0)-\mu)/\tau^2$ for $|t|\ge D$. Suppose that $r_N-r_1\ge2T+D$. Then $r_j-r_i>D$ for all $i\in A$ and $j\in A'$, and these are more than $\tau^2N^2$ pairs with $i<j$. Hence
+\[\sum_{i<j}\bigl(h(r_i-r_j)-\mu\bigr)>N^2\bigl(h(0)-\mu\bigr)\ge\sum_{i<j}\bigl(h(0)-\mu\bigr),\]
+although $H_N(r)\le H_N(0)$. This is a contradiction, and we can take $R_k=2T+D$.
+
+(4) Let $R_k$ be as in (3), and let $\mu>0$ be the minimum of $h'(z+\gamma)-h'(z)$ for $-R_k\le z\le0$. Let $i<j$ with $r_j-r_i\ge\gamma$. Each of the $N-1-(j-i)$ terms in the first line of \eqref{eq:diff} is at most $-\mu$. The second line is at most $2h'(0)(j-i)$. As the left side is $0$,
+\[j-i\ge\alpha(N-1),\qquad\alpha=\frac\mu{2h'(0)+\mu}.\]
+Given $y$, let $i$ be the largest index with $r_i\le y$ and $j$ the smallest one with $r_j\ge y+\gamma$. The $j-i-1$ numbers between $r_i$ and $r_j$ lie in $(y,y+\gamma)$. Since $\alpha(N-1)-1\ge\frac\alpha2N$ for large $N$, we can take $\rho=\alpha/2$.
+\end{proof}
+
+\begin{lemma}\label{lem:rigid}
+Let $k\ge1$. For every $\eta>0$ there is $\beta>0$ with the following property. Let $N\ge1$, let $r$ be a minimizer of $H_N$, and let $q\in\R^N$ and $\Delta\ge0$ with $H_N(q)\le H_N(r)+\Delta$. Then there is $\kappa\in\R$ such that at most $2\Delta/(\beta N)$ of the indices $i$ satisfy $|q_i-r_i-\kappa|\ge\eta$.
+\end{lemma}
+
+\begin{proof}
+Let $\Phi(y,z)=h(y)-h(z)-h'(z)(y-z)$. This is at least $0$ by convexity, and positive for $y\ne z$. Let $\beta>0$ be the minimum of $\Phi(z+\eta,z)$ and $\Phi(z-\eta,z)$ over $z\in[-R_k,0]$. By convexity in $y$, $\Phi(y,z)\ge\beta$ for these $z$ and all $y$ with $|y-z|\ge\eta$. By \eqref{eq:stat} the linear terms cancel, and
+\[\sum_{i<j}\Phi(q_i-q_j,r_i-r_j)=H_N(q)-H_N(r)-\sum_iG_i(q_i-r_i)\le\Delta.\]
+So at most $\Delta/\beta$ pairs $i<j$ satisfy $|(q_i-r_i)-(q_j-r_j)|\ge\eta$. Some index $i_0$ is in at most $2\Delta/(\beta N)$ of them. Take $\kappa=q_{i_0}-r_{i_0}$.
+\end{proof}
+
+\section{Proof of Theorem~\ref{thm:main}}\label{sec:main}
+
+The idea is as follows. We place many candidates $c_1,\dots,c_N$ near the segment, which two groups of voters rank in opposite orders, such that the scores $g(c_i)$ are almost best possible. By Lemma~\ref{lem:rigid}, every $f$ with small loss then has almost the scores $g(c_i)$, up to one constant, at most of these candidates. On the segment we place $m$ further candidates $P_1,\dots,P_m$. Near each $P_j$ there are many $c_i$ whose scores $g(c_i)$ are slightly larger than $g(P_j)$, or slightly smaller, and we can choose for each $j$ which of the two holds. The point of the construction is that all voters rank these $c_i$ and $P_j$ against the scores: they prefer $P_j$ if $g(c_i)$ is larger, and $c_i$ if it is smaller. So if $f$ reverses no unanimous pair, then $f(P_j)-g(P_j)$ is larger than a certain constant in the first case, and smaller than the same constant in the second case. Since we can choose any pattern of the two cases, we can choose one that Definition~\ref{def:ref} excludes.
+
+\subsection*{Step 1: the segment}
+We may exchange $a$ and $b$, so we assume that $g$ increases from $a$ to $b$. Put $u=b-a$ and $\phi(s)=g(a+su)$ for $s\in[0,1]$. This is a continuous, strictly increasing function. Let $S=R_1$ be the number from Lemma~\ref{lem:scores}(3) for $k=1$; we may take $R_1>0$. If $\phi(1)-\phi(0)>S$, put $k=1$ and $R=S$. Otherwise choose $k\ge1$ by the second part of Lemma~\ref{lem:scores}(3) and $R>0$ such that all minimizers satisfy $r_N-r_1\le R<\phi(1)-\phi(0)$. In both cases we fix this $k$. Let $t_0$ be as in Lemma~\ref{lem:scores}(2). Then $t_0\le R$. Choose $0<s_1<s_2<1$ with
+\begin{equation}\label{eq:s}
+\phi(s_1)+R<\phi(1)\qquad\text{and}\qquad\phi(s_2)<\phi(s_1)+t_0.
+\end{equation}
+
+Let $m$ be as in Definition~\ref{def:ref}. Put $G=(s_2-s_1)/(m+1)$, $\eps=G/(4(m+1))$ and $z_j=s_1+jG$ for $1\le j\le m$. There is a set $J\subseteq\{1,\dots,m\}$ such that no $f\in\cF$ and $c\in\R$ satisfy
+\begin{equation}\label{eq:pattern}
+j\in J\iff f(a+z_ju)-g(a+z_ju)>c\qquad(1\le j\le m).
+\end{equation}
+Let $\alpha_j=z_j+\eps$ if $j\in J$ and $\alpha_j=z_j-\eps$ if $j\notin J$. Define $B:\R\to\R$ by
+\[B(t)=t+\sum_{j=1}^m(z_j-\alpha_j)\max\Bigl(0,\,1-\frac{|t-\alpha_j|}{G/2}\Bigr).\]
+
+\begin{lemma}\label{lem:B}
+The function $B$ has the following properties.
+\begin{enumerate}
+\item $B(t')-B(t)\ge\frac12(t'-t)$ for $t\le t'$.
+\item $B(\alpha_j)=z_j$ for all $j$.
+\item If $|t-\alpha_j|\le\eps/10$, then $3|B(t)-z_j|<|t-z_j|$.
+\end{enumerate}
+\end{lemma}
+\begin{proof}
+Each summand is a Lipschitz function with constant $2\eps/G$, and $m\cdot2\eps/G\le\frac12$. This gives (1), and also $|B(t)-B(t')|\le\frac32|t-t'|$. For $i\ne j$ we have $|\alpha_i-\alpha_j|\ge G-2\eps\ge G/2$. So at $t=\alpha_j$ only the summand of $j$ is not zero, which gives (2). If $|t-\alpha_j|\le\eps/10$, then $3|B(t)-z_j|\le\frac92\cdot\frac\eps{10}<\frac9{10}\eps\le|t-z_j|$.
+\end{proof}
+
+Note that $s_1<\alpha_j-\eps/10$ and $\alpha_j+\eps/10<s_2$. Since $\phi$ is strictly increasing, there are $\omega>0$ and $\gamma>0$ such that for all $j$
+\begin{gather}
+\phi(z_j+\tfrac\eps2)-\phi(z_j)\ge\omega,\qquad\phi(z_j)-\phi(z_j-\tfrac\eps2)\ge\omega,\label{eq:margin}\\
+\phi(\alpha_j+\tfrac\eps{10})-\phi(\alpha_j-\tfrac\eps{10})\ge\gamma.\label{eq:gamma}
+\end{gather}
+
+\subsection*{Step 2: the number of candidates}
+Let $\beta$ be the number from Lemma~\ref{lem:rigid} for $\eta=\omega$, and let $\rho$ and $N_0$ be the numbers from Lemma~\ref{lem:scores}(4) for $\gamma$. Put $Q=\phi(1)-\phi(0)+2$ and
+\[D=\max_{|t|\le Q}\ell(t)-\inf\ell,\qquad K=(2k+1)(2m+m^2)D.\]
+Choose $N\ge\max(N_0,2)$ with
+\begin{equation}\label{eq:N}
+2(K+2)<\beta\rho N.
+\end{equation}
+Let $r$ be a minimizer of $H_N$. By \eqref{eq:s} and $0\le r_i-r_1\le R$ there are numbers $\sigma_1<\dots<\sigma_N$ in $[s_1,1]$ with
+\[\phi(\sigma_i)=\phi(s_1)+r_i-r_1.\]
+
+\subsection*{Step 3: the candidates and voters}
+Let $e$ be a unit vector orthogonal to $u$, and let $\lambda>0$. The candidates are
+\[P_j=a+z_ju\quad(1\le j\le m),\qquad c_i=a+\sigma_iu+\lambda\bigl(\sigma_i-B(\sigma_i)\bigr)e\quad(1\le i\le N).\]
+For a number $\Lambda$ with $2<\Lambda<3$ there are $k+1$ voters $v_+$ and $k$ voters $v_-$, where
+\[v_+=\frac{\Lambda-1}{|u|^2}\,u-\frac\Lambda\lambda\,e,\qquad v_-=-\frac{\Lambda+1}{|u|^2}\,u+\frac\Lambda\lambda\,e.\]
+Up to a constant for each voter, the inner products are
+\begin{equation}\label{eq:values}
+\begin{array}{c|cc}
+ & c_i & P_j\\ \hline
+v_+ & \Lambda B(\sigma_i)-\sigma_i & \Lambda z_j-z_j\\
+v_- & -\Lambda B(\sigma_i)-\sigma_i & -\Lambda z_j-z_j
+\end{array}
+\end{equation}
+This has three consequences.
+\begin{enumerate}
+\item If $i<i'$, then $\Lambda(B(\sigma_{i'})-B(\sigma_i))\ge\frac\Lambda2(\sigma_{i'}-\sigma_i)>\sigma_{i'}-\sigma_i$ by Lemma~\ref{lem:B}. So $v_+$ prefers $c_{i'}$ to $c_i$, and $v_-$ prefers $c_i$ to $c_{i'}$. The two kinds of voters also disagree about $P_j$ and $P_{j'}$ for $j\ne j'$, because $\Lambda>1$.
+\item If $|\sigma_i-\alpha_j|\le\eps/10$, then $\Lambda|B(\sigma_i)-z_j|<|\sigma_i-z_j|$ by Lemma~\ref{lem:B}. So all voters prefer the candidate whose coordinate $\sigma_i$ or $z_j$ is smaller. This is $P_j$ if $j\in J$, and $c_i$ if $j\notin J$.
+\item We can choose $\Lambda$ such that no voter is indifferent between any $c_i$ and $P_j$. An indifference means that $\Lambda(B(\sigma_i)-z_j)=\pm(\sigma_i-z_j)$. If $B(\sigma_i)\ne z_j$, this excludes at most two values of $\Lambda$. If $B(\sigma_i)=z_j$, then $\sigma_i=\alpha_j\ne z_j$ by Lemma~\ref{lem:B}, and the equation does not hold.
+\end{enumerate}
+We fix such a $\Lambda$, which does not depend on $\lambda$. Then all $N+m$ candidates are different, all voters have strict preferences, and the majority order is the order of $v_+$.
+
+As $\lambda\to0$, $c_i$ tends to the point $a+\sigma_iu$ of the open set $X$, and $g(c_i)\to\phi(\sigma_i)$. We fix $\lambda$ so small that all candidates are in $X$, $|g(c_i)-\phi(\sigma_i)|<1$ for all $i$, and
+\begin{equation}\label{eq:close}
+H_N\bigl(g(c_1),\dots,g(c_N)\bigr)<H_N(r)+1.
+\end{equation}
+
+\subsection*{Step 4: the conclusion}
+Let $f\in\cF$ with $\cL(f)\le\cL(g)+1$, and suppose that $f$ reverses no unanimous pair. Put $q_i=f(c_i)$. By (1) of Step~3, the comparisons between the $c_i$ contribute $H_N(q)$ to $\cL(f)$, and $H_N(g(c_1),\dots,g(c_N))$ to $\cL(g)$. Each of the $2k+1$ voters makes at most $2mN+m^2$ other comparisons. In each of them the term of $g$ is at most $D$ larger than the term of $f$, because two values of $g$ at candidates differ by at most $Q$. With \eqref{eq:close} we get
+\[H_N(q)\le H_N(r)+2+(2k+1)(2mN+m^2)D\le H_N(r)+(K+2)N.\]
+By Lemma~\ref{lem:rigid} and \eqref{eq:N} there is $\kappa$ such that fewer than $\rho N$ indices $i$ satisfy $|q_i-r_i-\kappa|\ge\omega$. We call these indices exceptional.
+
+Let $1\le j\le m$. Put $y=\phi(\alpha_j-\frac\eps{10})-\phi(s_1)+r_1$. By \eqref{eq:gamma}, \eqref{eq:s} and Lemma~\ref{lem:scores}(2), $r_1\le y$ and
+\[y+\gamma\le\phi(s_2)-\phi(s_1)+r_1<t_0+r_1\le r_N.\]
+So by Lemma~\ref{lem:scores}(4) at least $\rho N$ indices satisfy $y<r_i<y+\gamma$. One of them is not exceptional. For this $i$, the definition of $\sigma_i$ and \eqref{eq:gamma} give $\phi(\alpha_j-\frac\eps{10})<\phi(\sigma_i)<\phi(\alpha_j+\frac\eps{10})$. Hence $|\sigma_i-\alpha_j|<\eps/10$. Put $c=\kappa-\phi(s_1)+r_1$. Then
+\[|f(c_i)-\phi(\sigma_i)-c|=|q_i-r_i-\kappa|<\omega.\]
+If $j\in J$, then all voters prefer $P_j$ to $c_i$, and $\sigma_i\ge z_j+\frac\eps2$. By \eqref{eq:margin},
+\[f(P_j)\ge f(c_i)>\phi(\sigma_i)+c-\omega\ge\phi(z_j)+c.\]
+If $j\notin J$, then all voters prefer $c_i$ to $P_j$, and $\sigma_i\le z_j-\frac\eps2$. So
+\[f(P_j)\le f(c_i)<\phi(\sigma_i)+c+\omega\le\phi(z_j)+c.\]
+Since $\phi(z_j)=g(P_j)$, this is the pattern \eqref{eq:pattern}, a contradiction. There are $2k+1$ voters, and $k=1$ if $g(b)-g(a)>S$. This proves Theorem~\ref{thm:main}.\qed
+
+\begin{remark}
+The theorem does not hold for $d=1$. Let $\cF$ be the set of the functions $x\mapsto\theta x$ with $|\theta|\le1$, with the reference $g(x)=x$ on $[0,1]\subset X=\R$, and let $C$ have at least two elements. The sets \eqref{eq:sets} are intervals that contain $0$ or are empty. For strict preferences, a unanimous pair exists only if all voters have the same sign, say positive. Then $\cL$ is a convex function of $\theta$ with negative derivative at $0$, so every minimizer has $\theta>0$ and reverses no pair. In the proof, the second dimension makes room for the vector $e$.
+\end{remark}
+
+\section{ReLU networks}\label{sec:relu}
+
+\begin{lemma}\label{lem:pieces}
+For all $d,L,w\ge1$ there is a number $E$ such that for every ReLU network $f$ on $\R^d$ with $L$ hidden layers of width $w$ and all $a,u\in\R^d$, the function $s\mapsto f(a+su)$ is affine between any two neighbouring points of some set of at most $E$ points of~$\R$, and also to the left and to the right of all of them.
+\end{lemma}
+\begin{proof}
+On an interval where all outputs of one layer are affine functions of $s$, each unit of the next layer adds at most one new point, where its argument changes sign. So by induction $s\mapsto f(a+su)$ is affine on each of at most $(w+1)^L$ intervals. We can take $E=(w+1)^L-1$.
+\end{proof}
+
+\begin{proof}[Proof of Theorem~\ref{thm:relu}]
+Let $\cF$ be the set of all networks with $L$ hidden layers of width $w$, and let $S$ be the number from Theorem~\ref{thm:main}. As in Section~\ref{sec:compact}, the function
+\[g(x)=W_0^{L+1}\max(0,x_1)\]
+is in $\cF$, and it has weights in $[-W_0,W_0]$. Choose $\tau>0$ with $W_0^{L+1}\tau>S$, and let $a=0$ and $b=\tau e_1$, where $e_1$ is the first unit vector. On the segment from $a$ to $b$ the function $g$ is affine and strictly increasing, and $g(b)-g(a)>S$.
+
+We show that $g$ is a reference on this segment. Let $E$ be as in Lemma~\ref{lem:pieces}, and let $x_0,\dots,x_{2E+2}$ be $2E+3$ points of the segment, in their order. Suppose that for some $f\in\cF$ and $c\in\R$ the inequality $f(x_i)-g(x_i)>c$ holds exactly for the even $i$. The $E+1$ open intervals between $x_{2i}$ and $x_{2i+2}$, $0\le i\le E$, are disjoint. So one of them contains none of the at most $E$ points at which $f$ is not affine along the segment. On the closed interval $f-g-c$ is affine, since it is continuous. It is positive at both ends, hence also at $x_{2i+1}$, a contradiction. So the points with even index are a subset as in Definition~\ref{def:ref}, with $m=2E+3$.
+
+By Theorem~\ref{thm:main} with $X=\R^d$ there are a finite set of candidates and three voters such that every $f\in\cF$ with $\cL(f)\le\cL(g)+1$ reverses a unanimous pair. If $\cF'$ is $\cF$ or the set of the networks with weights in $[-W,W]$ for some $W\ge W_0$, then $g\in\cF'$. So $\inf_{\cF'}\cL\le\cL(g)$, and every $f\in\cF'$ whose loss is within $1$ of this infimum reverses a unanimous pair.
+\end{proof}
+
+\section[An analytic activation function]{An analytic activation function that allows unanimity}\label{sec:sine}
+
+In this section $\rho>0$, and $\ell$ is continuous and strictly increasing on $[-2\rho,2\rho]$. We fix a finite set $C\subset\R^d$ of candidates, where $d=0$ is allowed, and voters $v_1,\dots,v_M$ with $M\ge1$. If $C$ has at most one element, there are no comparisons and nothing to prove. The loss \eqref{eq:loss} depends only on the restriction of $f$ to $C$, so we also write $\cL(q)$ for $q\in[-\rho,\rho]^C$.
+
+\begin{lemma}\label{lem:swap}
+Let $q\in[-\rho,\rho]^C$, and suppose that all voters prefer $b$ to $a$ but $q_b<q_a$. Let $q'$ be obtained from $q$ by exchanging the values at $a$ and $b$. Then $\cL(q')<\cL(q)$.
+\end{lemma}
+\begin{proof}
+We show that the loss of every voter decreases. The comparison of $a$ and $b$ contributes $\ell(q_a-q_b)$ before and $\ell(q_b-q_a)$ after the exchange, which is smaller. Let $z$ be a third candidate, and write $z\prec a$ if the voter prefers $a$ to $z$. If $z\prec a$, then also $z\prec b$, and the two terms $\ell(q_z-q_a)$ and $\ell(q_z-q_b)$ are exchanged. The same happens if $b\prec z$. In the other cases $z$ is not worse than $a$ and not better than $b$ for this voter. If $a\prec z$, the term $\ell(q_a-q_z)$ becomes $\ell(q_b-q_z)$, which is smaller. If $z\prec b$, the term $\ell(q_z-q_b)$ becomes $\ell(q_z-q_a)$, which is smaller. If the voter is indifferent, there is no term. Terms without $a$ and $b$ do not change.
+\end{proof}
+
+\begin{lemma}\label{lem:dense}
+For every $q\in[-\rho,\rho]^C$ and every $\delta>0$ there are $u\in\R^d$ and $t\in\R$ such that $|\rho\sin(e^{\ip ux+t})-q_x|<\delta$ for all $x\in C$.
+\end{lemma}
+\begin{proof}
+For a nonzero vector $k\in\Z^C$ let $F_k(u)=\sum_{x\in C}k_xe^{\ip ux}$. The functions $u\mapsto e^{\ip ux}$ with $x\in C$ are different homomorphisms from $\R^d$ to the multiplicative group of $\R$, so they are linearly independent, and $F_k$ is not zero. As $F_k$ is analytic, its zero set is closed and has no interior point. There are countably many $k$. So by Baire's theorem there is $u$ with $F_k(u)\ne0$ for all $k\ne0$. By Kronecker's theorem for linear flows, the line $s\mapsto(s\,e^{\ip ux})_{x\in C}$ is dense in the torus $(\R/2\pi\Z)^C$, and the same is true for all its translates.
+
+We need a positive time $s$. Let $U$ be a nonempty open subset of the torus, and let $\nu=(e^{\ip ux})_{x\in C}$. By density, for every point $p$ of the torus there is $s\in\R$ with $p+s\nu\in U$. By compactness, finitely many $s_1,\dots,s_l$ are enough for all $p$. Choose $s_0>\max_i|s_i|$. For $p=s_0\nu$ we get $(s_0+s_i)\nu\in U$ for some $i$, and $s_0+s_i>0$. We apply this to the set $U$ of all $\vartheta$ with $|\rho\sin\vartheta_x-q_x|<\delta$ for $x\in C$. It contains the point with $\vartheta_x=\arcsin(q_x/\rho)$. With $s=s_0+s_i$ we put $t=\log s$, and then $e^{\ip ux+t}=s\,e^{\ip ux}$.
+\end{proof}
+
+\begin{proof}[Proof of Theorem~\ref{thm:sine}]
+On the compact set $[-\rho,\rho]^C$ the function $\cL$ is continuous. Let $q$ be a minimizer. By Lemma~\ref{lem:swap}, $q_a\le q_b$ whenever all voters prefer $b$ to $a$. Put
+\[e_x=\frac{2\rho}\pi\arctan\Bigl(\sum_{i=1}^M\ip{v_i}x\Bigr)\in(-\rho,\rho).\]
+If all voters prefer $b$ to $a$, then $e_a<e_b$, because $M\ge1$. So the scores $q^\eta=(1-\eta)q+\eta e$ with $0<\eta\le1$ satisfy $q^\eta_a<q^\eta_b$. For small $\eta$ we have $\cL(q^\eta)<\cL(q)+\delta$. By Lemma~\ref{lem:dense} there is an $f\in\cF$ whose scores are so close to $q^\eta$ that $\cL(f)<\cL(q)+\delta$ and $f(a)<f(b)$ for all these pairs. All functions in $\cF$ have values in $[-\rho,\rho]$, so $\cL(q)\le\inf_{\cF}\cL$.
+\end{proof}
+
+\section{Two extensions that are proved only on paper}\label{sec:paper}
+
+The results of this section are not part of the formalization. An \emph{o-minimal expansion} of the real field is a structure in which every definable subset of $\R$ is a finite union of points and intervals. We use two facts from this theory: definable functions of one variable are piecewise monotone, and there is a uniform bound for the number of components of the sets in a definable family of subsets of a line.
+
+\subsection*{Other architectures}
+\begin{proof}[Proof of Theorem~\ref{thm:tame}]
+Let $g=f(\theta_0,\cdot)$. As $X$ is open and connected and $g$ is not constant, $g$ is not constant on some segment in $X$, since otherwise it would be constant on every ball in $X$ and hence on $X$. By the monotonicity theorem for definable functions of one variable \cite[Chapter~3]{vdD}, the segment is a union of finitely many points and intervals such that $g$ is constant or strictly monotone on each interval. By continuity it is strictly monotone on one of them. Let $I$ be a segment of positive length in its interior. The sets
+\[\{x\in I:f(\theta,x)-g(x)>c\},\qquad(\theta,c)\in\R^{\nu+1},\]
+are a definable family of subsets of a segment. By uniform finiteness, which follows from cell decomposition \cite[Chapter~3]{vdD}, there is a number $K$ such that each of them has at most $K$ connected components. A union of $K$ intervals cannot contain every second one of $2K+2$ points in their order and none of the others. We extend all functions $f(\theta,\cdot)$ by $0$ to $\R^d$. Then $g$ is a reference on $I$ for the family of these functions with $\theta\in\R^\nu$, and Theorem~\ref{thm:main} applies. The set $\Theta$ contains $\theta_0$, so a loss within $1$ of the infimum over $\Theta$ is at most $\cL(g)+1$.
+\end{proof}
+
+Affine maps, products, quotients, square roots, the exponential function and $\max(0,t)$ are definable in the real field with exponentiation, which is o-minimal by a theorem of Wilkie \cite{Wil}. So Theorem~\ref{thm:tame} covers the transformers of Section~\ref{sec:compact} if $\sigma$ is ReLU, SiLU, the logistic function or $\tanh$. GELU is the function $\frac t2(1+\operatorname{erf}(t/\sqrt2))$. The error function solves the differential equation $y'=\frac2{\sqrt\pi}e^{-x^2}$, whose right side is definable. So it is definable in the Pfaffian closure of the structure, which is o-minimal by a theorem of Speissegger \cite{Sp}. For $\Theta_0=[-W_0,W_0]^\nu$ with $W_0>0$ there is a parameter with a reward that is not constant, by the proof of Theorem~\ref{thm:bounded}(2). So one example works for the weight bounds $W\ge W_0$ and for unbounded weights. We do not claim that three voters are enough here.
+
+\subsection*{A positive fraction of the pairs}
+In the proof of Theorem~\ref{thm:main} we replace each $P_j$ by a cluster of candidates. The set $J$ now has to work for all choices of one point from each cluster. We use the notation of Section~\ref{sec:main}.
+
+\begin{lemma}\label{lem:ramsey}
+There is a set $J\subseteq\{1,\dots,m\}$ such that for all $n\ge1$ and $\xi>0$ there are sets $Z_j\subset(z_j-\xi,z_j+\xi)$ with $n$ elements for $1\le j\le m$ with the following property. For all $\zeta_1\in Z_1,\dots,\zeta_m\in Z_m$, no $f\in\cF$ and $c\in\R$ satisfy \eqref{eq:pattern} with $\zeta_j$ in place of $z_j$.
+\end{lemma}
+\begin{proof}
+We first note that for all $n,m,l\ge1$ there is $n'$ such that for all sets $A_1,\dots,A_m$ with at least $n'$ elements and every map from $A_1\times\dots\times A_m$ to a set of $l$ colours, there are subsets of the $A_j$ with $n$ elements on whose product the colour is constant. For $m=1$ this is the pigeonhole principle. For $m>1$, keep $l(n-1)+1$ points of $A_1$, and give every element of $A_2\times\dots\times A_m$ the list of the colours that it has with these points. By induction the list is constant on a product of subsets with $n$ elements, and $n$ entries of the list agree.
+
+Let $n$ and $\xi$ be given. We may decrease $\xi$, so we assume that the intervals $(z_j-\xi,z_j+\xi)$ are disjoint and contained in $(0,1)$. For each choice of one point from each interval there is a set $J$ such that the pattern does not occur. We regard it as the colour of the choice. There are $2^m$ colours, so there are subsets $Z_j$ with $n$ elements such that one $J$ works for all choices from them. It may depend on $n$ and $\xi$. Apply this with $\xi=1/n$ for $n=1,2,\dots$. Some $J$ occurs for infinitely many $n$. For this $J$ and given $n$ and $\xi$, take a larger $n'$ of this kind with $1/n'<\xi$, and keep $n$ points of each set.
+\end{proof}
+
+\begin{proof}[Proof of Theorem~\ref{thm:fraction}]
+Carry out Step~1 of Section~\ref{sec:main} up to the choice of the $z_j$. In the rest of this step take the set $J$ from Lemma~\ref{lem:ramsey}. We do not require that \eqref{eq:pattern} fails at the points $z_j$ themselves. Choose $\xi$ with $0<\xi\le\eps/20$ such that $|\phi(\zeta)-\phi(z_j)|\le\omega/2$ for $|\zeta-z_j|\le\xi$ and all $j$, where $\omega$ is the number from \eqref{eq:margin}. If $|t-\alpha_j|\le\eps/10$ and $|\zeta-z_j|\le\xi$, then by the proof of Lemma~\ref{lem:B}
+\begin{equation}\label{eq:cone}
+3|B(t)-\zeta|\le\tfrac9{20}\eps+3\xi<\tfrac9{10}\eps-\xi\le|t-\zeta|.
+\end{equation}
+
+Let $\beta$ be the number from Lemma~\ref{lem:rigid} for $\eta=\omega/2$, and let $\rho$, $N_0$ and $D$ be as in Step~2. Put $M=2k+1$. Choose $\delta\in(0,1/(2m)]$ and $\gamma_*>0$ with
+\[\frac{4M}\beta(\gamma_*+2m\delta D)<\frac\rho4.\]
+Let $N$ be large, and put $n=\lceil\delta N\rceil$, so that $n\le2\delta N$ and $mn\le N$. In Step~3 replace $P_j$ by the candidates $P_{j,\zeta}=a+\zeta u$ with $\zeta\in Z_j$, where the sets $Z_j$ are those of Lemma~\ref{lem:ramsey} for $n$ and $\xi$. By \eqref{eq:cone}, the statement (2) of Step~3 holds for $P_{j,\zeta}$ in place of $P_j$. For (3), suppose that $B(\sigma_i)=\zeta$ with $\zeta\in Z_j$. By Lemma~\ref{lem:B}, $|\sigma_i-\alpha_j|\le2|B(\sigma_i)-z_j|\le2\xi\le\eps/10$, and \eqref{eq:cone} shows $\sigma_i\ne\zeta$. So $\Lambda$ and $\lambda$ can be chosen as before.
+
+There are at most $2N$ candidates, and so at most $2N^2$ pairs. At most $mnN+(mn)^2\le2mnN\le4m\delta N^2$ pairs are not of the form $c_i,c_{i'}$. If the average loss of $f$ is at most that of $g$ plus $\gamma_*$, then $\cL(f)\le\cL(g)+2\gamma_*MN^2$, and as in Step~4
+\[H_N(q)\le H_N(r)+1+2\gamma_*MN^2+4m\delta MDN^2 .\]
+By Lemma~\ref{lem:rigid} there is $\kappa$ such that at most
+\[\frac2{\beta N}+\frac{4M}\beta(\gamma_*+2m\delta D)N\le\frac\rho2N\]
+indices $i$ satisfy $|q_i-r_i-\kappa|\ge\omega/2$, if $N$ is large. We now call these indices exceptional. Let $c$ be as in Step~4. By Lemma~\ref{lem:ramsey} there is a $j$ such that either $j\in J$ and $f(P_{j,\zeta})\le\phi(\zeta)+c$ for all $\zeta\in Z_j$, or $j\notin J$ and $f(P_{j,\zeta})>\phi(\zeta)+c$ for all $\zeta\in Z_j$. Otherwise one point from each cluster would give the pattern. As in Step~4, at least $\rho N/2$ indices $i$ are not exceptional and satisfy $|\sigma_i-\alpha_j|<\eps/10$. In the first case, for all these $i$ and all $\zeta\in Z_j$,
+\[f(c_i)>\phi(\sigma_i)+c-\tfrac{\omega}2\ge\phi(z_j)+c+\tfrac{\omega}2\ge\phi(\zeta)+c\ge f(P_{j,\zeta}),\]
+although all voters prefer $P_{j,\zeta}$ to $c_i$. In the second case, in the same way,
+\[f(c_i)<\phi(\sigma_i)+c+\tfrac{\omega}2\le\phi(z_j)+c-\tfrac{\omega}2\le\phi(\zeta)+c<f(P_{j,\zeta}),\]
+although all voters prefer $c_i$ to $P_{j,\zeta}$. So $f$ reverses at least $n\rho N/2\ge\delta\rho N^2/2$ unanimous pairs, and we can take $\gamma=\gamma_*$ and $\tau=\delta\rho/4$ in the theorem.
+\end{proof}
+
+\section{The formal proof}\label{sec:lean}
+
+Theorems~\ref{thm:relu}--\ref{thm:sine} are formalized in Lean~4 \cite{Lean4} with Mathlib \cite{Mathlib}. Two known facts are taken from the library Tau Ceti \cite{TauCeti}, which contains their proofs: Kronecker's theorem for linear flows, and the continuity of the derivative of a differentiable convex function. The project is in the same repository as this paper. The file \lean{UnanimityChallenge.lean} contains the statements of these theorems and all definitions that they use. The proofs are in the folder \lean{Unanimity}. Nothing is assumed beyond the standard axioms of Lean (\lean{propext}, \lean{Classical.choice}, \lean{Quot.sound}).
+
+The candidates are a finite set in {\small\texttt{EuclideanSpace ℝ (Fin d)}}, or in {\small\texttt{EuclideanSpace ℝ (Fin n × Fin p)}} for transformers, and the voters are a family of $M$ vectors in the same space. The definition \lean{loss} is \eqref{eq:loss}. The definition \lean{ForcesReversal} says that every function in a set whose loss is within $\delta$ of the infimum reverses a unanimous pair. It does not use the infimum, but the inequalities $\cL(f)\le\cL(h)+\delta$ for all $h$ in the set. The conclusion of Theorem~\ref{thm:bounded} is called \lean{FourCandidateExample}. That $x$ and $y$ are the two candidates that the voter likes best is only in the formal version of Lemma~\ref{lem:compact}. The most important names, all in the namespace \lean{UnanimousPreferences}, are as follows.
+
+\begin{center}
+\begin{tabular}{@{}ll@{}}
+\toprule
+In this paper & In Lean\\
+\midrule
+Theorem~\ref{thm:relu} & \lean{relu_three_voters_all_bounds}\\
+Theorem~\ref{thm:bounded} & \lean{bounded_relu_four_candidates}, \lean{bounded_transformer_four_candidates}\\
+Theorem~\ref{thm:main} & \lean{reference_forces_reversal}\\
+Theorem~\ref{thm:sine} & \lean{sine_exp_respects_unanimity}\\
+Definition~\ref{def:ref} & \lean{IsReference}, \lean{FiniteThresholdDimension}\\
+\midrule
+Lemma~\ref{lem:compact} & \lean{compact_family_reversal}\\
+Lemma~\ref{lem:scores} & \lean{IsPairLoss.exists_isIdeal}, \lean{IsPairLoss.force_eq_zero},\\
+ & \lean{IsPairLoss.strictMono_of_force}, \lean{IsPairLoss.exists_le_range},\\
+ & \lean{IsPairLoss.exists_range_le}, \lean{exists_range_lt}, \lean{IsPairLoss.exists_card_between}\\
+Lemma~\ref{lem:rigid} & \lean{IsPairLoss.exists_rigid}\\
+Lemma~\ref{lem:B} & \lean{exists_distortion}\\
+Section~\ref{sec:main} & \lean{reversal_core}, \lean{reversal_of_isReference}\\
+Lemma~\ref{lem:pieces} & \lean{exists_piecewise_bound}\\
+Lemma~\ref{lem:swap} & \lean{loss_swap_lt}\\
+Lemma~\ref{lem:dense} & \lean{exists_nonresonant}, \lean{exists_pos_time}, \lean{exists_sineExp}\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Some arguments differ in form. Lean proves Lemma~\ref{lem:pieces} with a larger bound: it also counts the affine functions that can occur. In Lemma~\ref{lem:swap} it adds the terms of the pairs $(x,y)$ and $(x',y')$, where $x'$ and $y'$ are the images of $x$ and $y$ under the exchange, instead of distinguishing the positions of a third candidate. In the proof of Theorem~\ref{thm:main}, $N$ is written as $n+1$.
+
+The following is not part of the formalization:
+\begin{itemize}[leftmargin=1.8em]
+\item Theorems~\ref{thm:tame} and~\ref{thm:fraction} and the rest of Section~\ref{sec:paper};
+\item the remark on dimension one, and the remarks on pseudodimension, on polynomials, on the logistic loss, on the case $p=1$ and on variants of the transformers;
+\item the two axioms as properties of a rule. Only the reversal of a unanimous pair and the linear majority order are defined in Lean;
+\item all statements about earlier work.
+\end{itemize}
+
+\begin{thebibliography}{99}
+\bibitem{BHLM} P.~L.~Bartlett, N.~Harvey, C.~Liaw and A.~Mehrabian, \emph{Nearly-tight VC-dimension and pseudodimension bounds for piecewise linear neural networks}, J.~Mach.\ Learn.\ Res.~20 (2019), no.~63, 1--17.
+\bibitem{Lean4} L.~de~Moura and S.~Ullrich, \emph{The Lean~4 theorem prover and programming language}, in: Automated Deduction -- CADE~28, Lecture Notes in Comput. Sci.~12699, Springer, 2021, 625--635.
+\bibitem{vdD} L.~van~den~Dries, \emph{Tame topology and o-minimal structures}, London Math.\ Soc.\ Lecture Note Ser.~248, Cambridge Univ.\ Press, 1998.
+\bibitem{Ge} L.~Ge, D.~Halpern, E.~Micha, A.~D.~Procaccia, I.~Shapira, Y.~Vorobeychik and J.~Wu, \emph{Axioms for AI alignment from human feedback}, in: Advances in Neural Information Processing Systems~37 (NeurIPS 2024); arXiv:2405.14758.
+\bibitem{HK} A.~Hollender and S.~Kraiczy, \emph{Enforcing axioms for AI alignment under loss-based rules}, in: Proceedings of ICLR 2026; arXiv:2611.13369v1.
+\bibitem{Mathlib} The mathlib Community, \emph{The Lean mathematical library}, in: Proceedings of the 9th ACM SIGPLAN International Conference on Certified Programs and Proofs (CPP 2020), ACM, 2020, 367--381.
+\bibitem{SLH} A.~Siththaranjan, C.~Laidlaw and D.~Hadfield-Menell, \emph{Distributional preference learning: understanding and accounting for hidden context in RLHF}, in: Proceedings of ICLR 2024; arXiv:2312.08358.
+\bibitem{Sp} P.~Speissegger, \emph{The Pfaffian closure of an o-minimal structure}, J.~Reine Angew.\ Math.~508 (1999), 189--211.
+\bibitem{TauCeti} The Tau Ceti Project, \emph{Tau Ceti}, Lean library, version 4.37.0, \url{https://github.com/TauCetiProject/TauCeti}.
+\bibitem{Wil} A.~J.~Wilkie, \emph{Model completeness results for expansions of the ordered field of real numbers by restricted Pfaffian functions and the exponential function}, J.~Amer.\ Math.\ Soc.~9 (1996), 1051--1094.
+\bibitem{Yar} D.~Yarotsky, \emph{Elementary superexpressive activations}, in: Proceedings of the 38th International Conference on Machine Learning (ICML 2021); arXiv:2102.10911.
+\end{thebibliography}
+
+\end{document}
